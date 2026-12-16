@@ -1,5 +1,5 @@
 import { locale, t } from "./localize.mjs";
-import { setupProjectVideo } from "./project-video.mjs?v=project-video";
+import { setupProjectVideo } from "./project-video.mjs?v=site-tour";
 
 (() => {
   const filters = document.querySelector(".filters");

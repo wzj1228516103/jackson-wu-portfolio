@@ -1,4 +1,7 @@
 export default {
+  "网站导览": "Site tour",
+  "下载视频": "Download video",
+  "中文配音和字幕 · 1:04": "Mandarin audio and Chinese captions · 1:04",
   "阅读 SSE 断线恢复笔记 ↗": "Read the SSE recovery note ↗",
   "阅读设备消息幂等笔记 ↗": "Read the device idempotency note ↗",
   "阅读 RAG 检索评估笔记 ↗": "Read the RAG evaluation note ↗",

@@ -14,6 +14,14 @@ export function setupProjectVideo(cards, highlightLocation) {
   const title = dialog.querySelector("#project-video-title");
   const closeButton = dialog.querySelector("[data-project-video-close]");
   const detailsLink = dialog.querySelector("[data-project-video-details]");
+  const downloadLink = dialog.querySelector("[data-tour-download]");
+  const kicker = dialog.querySelector(".project-video-kicker");
+  const projectKicker = kicker.textContent;
+  const tourLink = document.querySelector("[data-site-tour]");
+  const tour = {
+    card: tourLink, hash: "#tour", source: tourLink.getAttribute("href"),
+    title: tourLink.querySelector("span").textContent
+  };
   const status = dialog.querySelector("[data-project-video-status]");
   const retry = dialog.querySelector("[data-project-video-retry]");
   const video = dialog.querySelector("video");
@@ -70,9 +78,9 @@ export function setupProjectVideo(cards, highlightLocation) {
     });
   }
 
-  function loadVideo(source, reloading = false) {
+  function loadVideo(source, reloading = false, play = true) {
     waitingForGesture = false;
-    setStatus(t("正在加载视频…"));
+    setStatus(play ? t("正在加载视频…") : "");
     if (reloading) {
       video.load();
     } else {
@@ -80,10 +88,10 @@ export function setupProjectVideo(cards, highlightLocation) {
       video.poster = source.replace(/\.mp4$/i, ".webp");
       video.src = source;
     }
-    playVideo();
+    if (play) playVideo();
   }
 
-  function openPlayer(project) {
+  function openPlayer(project, play = true) {
     const needsReload = selected?.card !== project.card || !video.hasAttribute("src");
     clearTimeout(closeTimer);
     closeTimer = undefined;
@@ -91,13 +99,17 @@ export function setupProjectVideo(cards, highlightLocation) {
     selected = project;
     project.card.setAttribute("aria-expanded", "true");
     title.textContent = project.title;
-    detailsLink.href = project.hash;
+    kicker.textContent = project === tour ? t("中文配音和字幕 · 1:04") : projectKicker;
+    detailsLink.hidden = project === tour;
+    downloadLink.hidden = project !== tour;
+    if (project === tour) downloadLink.href = project.source;
+    else detailsLink.href = project.hash;
 
     if (location.hash !== project.hash) {
       history.pushState(history.state, "", project.hash);
       highlightLocation();
     }
-    if (wide.matches) showDetails(project.target);
+    if (wide.matches && project.target) showDetails(project.target);
 
     if (!dialog.open) {
       showDialog();
@@ -108,13 +120,17 @@ export function setupProjectVideo(cards, highlightLocation) {
     dialog.classList.add("is-open");
     closeButton.focus({ preventScroll: true });
 
-    if (needsReload) loadVideo(project.source);
-    else if (video.paused && !video.error) playVideo();
+    if (needsReload) loadVideo(project.source, false, play);
+    else if (play && video.paused && !video.error) playVideo();
   }
 
   function closePlayer({ restoreFocus = true, revealDetails = false } = {}) {
     if (!selected || closeTimer !== undefined) return;
     const project = selected;
+    if (project === tour && location.hash === tour.hash) {
+      history.replaceState(history.state, "", location.pathname + location.search);
+      highlightLocation();
+    }
     const focusWasInside = dialog.contains(document.activeElement);
     ++playGeneration;
     video.pause();
@@ -142,13 +158,8 @@ export function setupProjectVideo(cards, highlightLocation) {
     else finish();
   }
 
-  for (const card of cards) {
-    const source = card.dataset.projectVideo;
-    const hash = card.getAttribute("href");
-    const target = hash?.startsWith("#") && document.getElementById(hash.slice(1));
-    const projectTitle = card.querySelector(".project-meta strong")?.textContent.trim();
-    if (!source || !target || !projectTitle) continue;
-    const project = { card, source, hash, target, title: projectTitle };
+  function bindPlayer(project) {
+    const { card } = project;
     card.setAttribute("aria-haspopup", "dialog");
     card.setAttribute("aria-controls", dialog.id);
     card.setAttribute("aria-expanded", "false");
@@ -157,6 +168,16 @@ export function setupProjectVideo(cards, highlightLocation) {
       event.preventDefault();
       openPlayer(project);
     });
+  }
+
+  bindPlayer(tour);
+  for (const card of cards) {
+    const source = card.dataset.projectVideo;
+    const hash = card.getAttribute("href");
+    const target = hash?.startsWith("#") && document.getElementById(hash.slice(1));
+    const projectTitle = card.querySelector(".project-meta strong")?.textContent.trim();
+    if (!source || !target || !projectTitle) continue;
+    bindPlayer({ card, source, hash, target, title: projectTitle });
   }
 
   closeButton.addEventListener("click", () => closePlayer());
@@ -201,9 +222,11 @@ export function setupProjectVideo(cards, highlightLocation) {
   }, true);
 
   function syncLocation() {
-    if (selected && location.hash !== selected.hash) closePlayer({ restoreFocus: false });
+    if (location.hash === tour.hash) openPlayer(tour, false);
+    else if (selected && location.hash !== selected.hash) closePlayer({ restoreFocus: false });
   }
 
+  syncLocation();
   addEventListener("hashchange", syncLocation);
   addEventListener("popstate", syncLocation);
   wide.addEventListener("change", () => {
@@ -212,6 +235,6 @@ export function setupProjectVideo(cards, highlightLocation) {
     dialog.close();
     showDialog();
     focused.focus({ preventScroll: true });
-    if (wide.matches) showDetails(selected.target);
+    if (wide.matches && selected.target) showDetails(selected.target);
   });
 }

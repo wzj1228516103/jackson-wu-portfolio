@@ -132,8 +132,8 @@
   overflow-wrap: anywhere;
 }
 
-.project-video-footer button,
-.project-video-footer a {
+.project-video-footer button:not([hidden]),
+.project-video-footer a:not([hidden]) {
   display: inline-flex;
   align-items: center;
   min-block-size: 34px;
