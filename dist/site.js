@@ -88,7 +88,7 @@ import { chatConfig } from "./site-config.mjs";
     const endpoint = (footer.dataset.chatEndpoint || chatConfig?.endpoint || "").trim();
     if (!endpoint) return; // 未配置 endpoint 时不下载 chat.js，入口保持隐藏。
     whenIdle(() => {
-      import("./chat.js?v=site-optimization").catch(() => {
+    import("./chat.js?v=site-v3").catch(() => {
         footer.hidden = true;
       });
     }, 900);

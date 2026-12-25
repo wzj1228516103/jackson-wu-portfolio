@@ -231,5 +231,8 @@ export default {
   "降级": "Fallback",
   "开启动效": "Enable motion",
   "移动鼠标转动镜头 · 筛选切换场景氛围": "Move the pointer to orbit the camera · filter cards to shift the mood",
-  "3D 桌面宠物，移动鼠标它会看向你，点击互动": "3D desktop pet — it follows your pointer; click to interact"
+  "3D 桌面宠物，移动鼠标它会看向你，点击互动": "3D desktop pet — it follows your pointer; click to interact",
+  "3D 资源加载失败": "3D assets failed to load",
+  "重试 3D": "Retry 3D",
+  "桌面宠物，点击互动": "Desktop pet; click to interact"
 };

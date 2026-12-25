@@ -50,8 +50,8 @@
     <div class="scene-stage" id="scene-stage" data-mode="poster">
       <div class="scene-aura"></div>
       <picture>
-        <source type="image/avif" srcset="./scene-poster-640.avif 640w, ./scene-poster-1280.avif 1280w" sizes="(max-width: 800px) 100vw, 720px">
-        <source type="image/webp" srcset="./scene-poster-640.webp 640w, ./scene-poster-1280.webp 1280w" sizes="(max-width: 800px) 100vw, 720px">
+        <source type="image/avif" srcset="./scene-poster-640.avif 640w, ./scene-poster-1280.avif 1280w" sizes="(max-width: 800px) 100vw, (max-width: 1000px) 320px, (max-width: 1200px) 520px, 680px">
+        <source type="image/webp" srcset="./scene-poster-640.webp 640w, ./scene-poster-1280.webp 1280w" sizes="(max-width: 800px) 100vw, (max-width: 1000px) 320px, (max-width: 1200px) 520px, 680px">
         <img class="scene-poster" id="scene-poster" src="./scene-poster.png" width="649" height="900" alt="" draggable="false" decoding="async" fetchpriority="high">
       </picture>
       <canvas class="scene-canvas" id="scene-3d" aria-hidden="true" hidden></canvas>

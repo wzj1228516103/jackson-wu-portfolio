@@ -53,18 +53,27 @@ import { t } from "./localize.mjs";
     return cores <= 2 || mem <= 2 || saveData;
   }
 
-  let webglChecked;
-  function webglAvailable() {
-    if (webglChecked !== undefined) return webglChecked;
+  function canvasContext(canvas, attrs) {
+    if (!canvas) return null;
+    if (canvas.__v3Context) return canvas.__v3Context;
     try {
-      const probe = document.createElement("canvas");
-      const gl = probe.getContext("webgl2") || probe.getContext("webgl") || probe.getContext("experimental-webgl");
-      webglChecked = Boolean(gl);
-      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+      const gl = canvas.getContext("webgl2", attrs)
+        || canvas.getContext("webgl", attrs)
+        || canvas.getContext("experimental-webgl", attrs);
+      if (gl) canvas.__v3Context = gl;
+      return gl;
     } catch (_) {
-      webglChecked = false;
+      return null;
     }
-    return webglChecked;
+  }
+
+  // 直接在实际 scene/pet canvas 上建 context 并复用，避免探针通过但真实创建失败时
+  // 仍下载 three 并产生 console.error；context 失败则不请求 three。
+  function webglAvailable() {
+    const sceneGl = canvasContext(sceneCanvas, { alpha: true, antialias: true, powerPreference: "high-performance" });
+    if (!sceneGl) return false;
+    const petGl = canvasContext(petCanvas, { alpha: true, antialias: true, powerPreference: "low-power" });
+    return Boolean(petGl);
   }
 
   function canRun3d() {
@@ -86,7 +95,13 @@ import { t } from "./localize.mjs";
     if (hardwareLowEnd()) return "低端设备降级";
     if (pausedByUser) return "已暂停";
     if (fallbackReason === "webgl-fail") return "WebGL 不可用";
+    if (fallbackReason === "three-load-fail") return "3D 资源加载失败";
     return "降级";
+  }
+
+  function syncPetLabel(is3d) {
+    if (!petBtn) return;
+    petBtn.setAttribute("aria-label", t(is3d ? "3D 桌面宠物，移动鼠标它会看向你，点击互动" : "桌面宠物，点击互动"));
   }
 
   function updateChrome() {
@@ -102,6 +117,7 @@ import { t } from "./localize.mjs";
       if (petBtn) {
         petBtn.hidden = false;
         petBtn.classList.add("is-3d");
+        syncPetLabel(true);
       }
       return;
     }
@@ -112,6 +128,7 @@ import { t } from "./localize.mjs";
       if (petBtn) {
         petBtn.hidden = false;
         petBtn.classList.remove("is-3d");
+        syncPetLabel(false);
       }
       return;
     }
@@ -121,12 +138,13 @@ import { t } from "./localize.mjs";
     if (motionToggle) {
       const canResume = canRun3d() && fallbackReason !== "webgl-fail";
       motionToggle.hidden = !canResume;
-      motionToggle.textContent = t("开启动效");
+      motionToggle.textContent = fallbackReason === "three-load-fail" ? t("重试 3D") : t("开启动效");
       motionToggle.dataset.motionPaused = "true";
     }
     if (petBtn) {
       petBtn.hidden = false;
       petBtn.classList.remove("is-3d");
+      syncPetLabel(false);
     }
   }
 
@@ -138,8 +156,13 @@ import { t } from "./localize.mjs";
       const s = document.createElement("script");
       s.src = THREE_URL;
       s.async = true;
-      s.onload = () => window.THREE ? resolve(window.THREE) : reject(new Error("THREE missing"));
-      s.onerror = () => reject(new Error("THREE load error"));
+      const fail = () => {
+        s.remove();
+        threePromise = null;
+        reject(new Error("THREE load error"));
+      };
+      s.onload = () => window.THREE ? resolve(window.THREE) : fail();
+      s.onerror = fail;
       document.head.appendChild(s);
     });
     return threePromise;
@@ -152,6 +175,11 @@ import { t } from "./localize.mjs";
     if (world) {
       try { world.dispose(); } catch (_) { /* ignore */ }
       world = null;
+    }
+    for (const canvas of [sceneCanvas, petCanvas]) {
+      const gl = canvas && canvas.__v3Context;
+      if (!gl) continue;
+      try { gl.getExtension("WEBGL_lose_context")?.loseContext(); } catch (_) { /* ignore */ }
     }
     window.__v3Capture = undefined;
     // 释放过的 canvas 可能失去 WebGL context，换新 canvas 以便恢复 3D
@@ -185,9 +213,21 @@ import { t } from "./localize.mjs";
     setStageMode("loading");
     updateChrome();
     try {
-      const THREE = await loadThree();
+      let THREE;
+      try {
+        THREE = await loadThree();
+      } catch (_) {
+        usePoster("three-load-fail");
+        return;
+      }
       if (!canRun3d() || pausedByUser) { usePoster(); return; }
-      const api = createWorld(THREE);
+      let api;
+      try {
+        api = createWorld(THREE);
+      } catch (_) {
+        usePoster("webgl-fail");
+        return;
+      }
       world = api;
       petCanvas.hidden = false;
       window.__v3Capture = () => api.capture();
@@ -197,8 +237,6 @@ import { t } from "./localize.mjs";
       setStageMode("3d");
       updateChrome();
       startLoop();
-    } catch (_) {
-      usePoster("webgl-fail");
     } finally {
       loading3d = false;
     }
@@ -231,7 +269,7 @@ import { t } from "./localize.mjs";
       updateChrome();
       return;
     }
-    if (canRun3d() && fallbackReason !== "webgl-fail") {
+    if (canRun3d() && fallbackReason !== "webgl-fail" && fallbackReason !== "three-load-fail") {
       if (world) { setStageMode("3d"); updateChrome(); }
       else enable3d();
     } else {
@@ -242,10 +280,20 @@ import { t } from "./localize.mjs";
   /* ---------------- 3D world (island + pet) ---------------- */
   function createWorld(THREE) {
     const glowTex = makeGlowTexture(THREE);
-
+    const geometries = [];
+    const materials = [];
+    const textures = [glowTex];
+    const track = (geo, mat) => {
+      if (geo) geometries.push(geo);
+      if (mat) Array.isArray(mat) ? mat.forEach(m => materials.push(m)) : materials.push(mat);
+    };
+    let renderer;
+    let petRenderer;
+    try {
     /* ----- main renderer ----- */
-    const renderer = new THREE.WebGLRenderer({
+    renderer = new THREE.WebGLRenderer({
       canvas: sceneCanvas,
+      context: sceneCanvas.__v3Context,
       alpha: true,
       antialias: true,
       powerPreference: "high-performance"
@@ -304,15 +352,6 @@ import { t } from "./localize.mjs";
     let clock = 0;
     let spinSpeed = 1;
     const propState = { backend: .35, tools: .55, knowledge: .45, vision: .25 };
-
-    /* ----- dispose collection ----- */
-    const geometries = [];
-    const materials = [];
-    const textures = [glowTex];
-    const track = (geo, mat) => {
-      if (geo) geometries.push(geo);
-      if (mat) Array.isArray(mat) ? mat.forEach(m => materials.push(m)) : materials.push(mat);
-    };
 
     /* ----- floor grid + stars ----- */
     const grid = new THREE.GridHelper(26, 30, 0x7a55c4, 0x2c1d4a);
@@ -482,6 +521,7 @@ import { t } from "./localize.mjs";
         track(c.geometry);
       }
       island.add(g);
+      track(null, mats);
       props.tools = { group: g, mats, cubes };
     }
 
@@ -502,6 +542,7 @@ import { t } from "./localize.mjs";
       }
       const crystalMat = new THREE.MeshStandardMaterial({ color: 0x8f7df0, emissive: 0x6f5ade, emissiveIntensity: 0.9, roughness: 0.28, metalness: 0.35, flatShading: true });
       mats.push(crystalMat);
+      track(null, mats);
       const crystal = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 0), crystalMat);
       crystal.position.set(0.02, 0.72, 0.06);
       g.add(crystal);
@@ -628,7 +669,7 @@ import { t } from "./localize.mjs";
     track(pGeo, pMat);
 
     /* ----- pet renderer ----- */
-    const petRenderer = new THREE.WebGLRenderer({ canvas: petCanvas, alpha: true, antialias: true, powerPreference: "low-power" });
+    petRenderer = new THREE.WebGLRenderer({ canvas: petCanvas, context: petCanvas.__v3Context, alpha: true, antialias: true, powerPreference: "low-power" });
     petRenderer.setClearColor(0x000000, 0);
     petRenderer.outputEncoding = THREE.sRGBEncoding;
     petRenderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -716,9 +757,12 @@ import { t } from "./localize.mjs";
     function resize() {
       const w = Math.max(1, stage.clientWidth || 1);
       const h = Math.max(1, stage.clientHeight || 1);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
       renderer.setPixelRatio(dpr);
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
+      // 窄桌面（801–约 1000px）中间舞台很窄：按比例拉远镜头，避免信号岛横向裁切。
+      camera.zoom = Math.min(1, Math.max(0.32, camera.aspect / 0.64));
       camera.updateProjectionMatrix();
       const pw = Math.max(120, petBtn.clientWidth || 116);
       const ph = Math.max(160, petBtn.clientHeight || 155);
@@ -963,6 +1007,14 @@ import { t } from "./localize.mjs";
     }
 
     return { resize, update, render, capture, setMood, setAi, pulse, petJump, dispose };
+    } catch (error) {
+      geometries.forEach(g => { try { g.dispose(); } catch (_) {} });
+      materials.forEach(m => { try { m.dispose(); } catch (_) {} });
+      textures.forEach(t => { try { t.dispose(); } catch (_) {} });
+      try { renderer?.dispose(); renderer?.forceContextLoss(); } catch (_) {}
+      try { petRenderer?.dispose(); petRenderer?.forceContextLoss(); } catch (_) {}
+      throw error;
+    }
   }
 
   function makeGlowTexture(THREE) {
@@ -1052,6 +1104,7 @@ import { t } from "./localize.mjs";
     });
   }
 
+  let petNudgeTimer = 0;
   if (petBtn) {
     petBtn.hidden = false;
     petBtn.addEventListener("click", () => {
@@ -1059,6 +1112,11 @@ import { t } from "./localize.mjs";
         world.petJump();
         world.pulse(0.45);
       }
+      petBtn.classList.remove("is-nudging");
+      void petBtn.offsetWidth;
+      petBtn.classList.add("is-nudging");
+      clearTimeout(petNudgeTimer);
+      petNudgeTimer = window.setTimeout(() => petBtn.classList.remove("is-nudging"), 380);
     });
   }
 
@@ -1083,6 +1141,17 @@ import { t } from "./localize.mjs";
     clearTimeout(mediaTimer);
     mediaTimer = setTimeout(onMediaChange, 120);
   }
+  let dprQuery;
+  function onDprChange() {
+    scheduleResize();
+    watchDpr();
+  }
+  function watchDpr() {
+    if (dprQuery?.removeEventListener) dprQuery.removeEventListener("change", onDprChange);
+    dprQuery = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    if (dprQuery.addEventListener) dprQuery.addEventListener("change", onDprChange, { once: true });
+  }
+  watchDpr();
   window.addEventListener("resize", () => {
     scheduleResize();
     scheduleMediaCheck();
