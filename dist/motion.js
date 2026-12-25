@@ -384,10 +384,10 @@ import { createGlyphRaster } from "./answer-layout.mjs?v=glyph-frontier";
   }
 
   function syncMotion() {
-    button.dataset.motionPaused = String(paused);
+    // 按钮显隐/状态单一所有者：full 由 motion.js 管理；light/off 由 motion-boot 管理。
+    // 离开 full 后不再写按钮，避免滚屏/切页/reduced 事件误隐藏 light 模式的暂停按钮。
     if (!modeActive) {
       stopFrame();
-      button.hidden = true;
       engine?.canvas.classList.remove("is-rendering");
       if (answerMode) {
         acknowledgeGlyph(false);
@@ -396,6 +396,7 @@ import { createGlyphRaster } from "./answer-layout.mjs?v=glyph-frontier";
       }
       return;
     }
+    button.dataset.motionPaused = String(paused);
     if (unavailable) return;
     button.hidden = false;
     button.textContent = t(paused ? "启用动效" : "暂停动效");
@@ -428,7 +429,7 @@ import { createGlyphRaster } from "./answer-layout.mjs?v=glyph-frontier";
     if (frameId === undefined) frameId = requestAnimationFrame(animate);
   }
 
-  button.hidden = false;
+  if (modeActive) button.hidden = false;
   button.addEventListener("click", () => {
     if (!modeActive) return;
     paused = !paused;

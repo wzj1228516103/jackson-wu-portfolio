@@ -24,8 +24,13 @@ import { t } from "./localize.mjs";
     return "full";
   }
 
+  // 模式缓存：只在初始化/媒体变化/applyMode 时更新；rAF 与按钮回调只读缓存，
+  // 避免每帧读取 matchMedia().matches 导致 Chromium 吞掉 reduced-motion change 事件。
+  let activeMode = "poster";
+
   function publishMode(force = false) {
     const mode = currentMode();
+    activeMode = mode;
     const previous = document.documentElement.dataset.motionMode;
     document.documentElement.dataset.motionMode = mode;
     if (force || previous !== mode) {
@@ -94,24 +99,28 @@ import { t } from "./localize.mjs";
 
   function tickLight(now) {
     lightFrame = undefined;
-    if (currentMode() !== "light" || !lightDraw || lightUserPaused || reduced.matches || saveData || document.hidden) return;
+    if (activeMode !== "light") return;
+    if (document.documentElement.dataset.motionMode !== activeMode) {
+      applyMode();
+      return;
+    }
+    if (!lightDraw || lightUserPaused || document.hidden) return;
     lightDraw(now / 1000);
     lightFrame = requestAnimationFrame(tickLight);
   }
 
   function syncLightFrame() {
     if (!lightStarted) return;
-    const mode = currentMode();
-    if (mode !== "light") {
+    if (activeMode !== "light") {
       stopLightFrame();
-      if (mode === "off") button.hidden = true;
+      if (activeMode === "off") button.hidden = true;
       return;
     }
-    const paused = lightUserPaused || reduced.matches;
-    button.hidden = !lightDraw || reduced.matches;
+    const paused = lightUserPaused;
+    button.hidden = !lightDraw;
     button.dataset.motionPaused = String(paused);
     button.textContent = t(paused ? "启用动效" : "暂停动效");
-    if (!lightDraw || paused || saveData || document.hidden) {
+    if (!lightDraw || paused || document.hidden) {
       stopLightFrame();
       return;
     }
@@ -119,7 +128,7 @@ import { t } from "./localize.mjs";
   }
 
   function onLightButtonClick() {
-    if (currentMode() !== "light" || reduced.matches) return;
+    if (activeMode !== "light") return;
     lightUserPaused = !lightUserPaused;
     syncLightFrame();
   }
@@ -129,7 +138,7 @@ import { t } from "./localize.mjs";
       syncLightFrame();
       return;
     }
-    if (currentMode() !== "light") return;
+    if (activeMode !== "light") return;
     lightStarted = true;
     ensureAscii().then(() => {
       lightDraw = window.createAxonAscii?.(document.querySelector("#gradient-ascii"));
@@ -144,7 +153,7 @@ import { t } from "./localize.mjs";
   let petLoaded = false;
 
   async function loadFull() {
-    if (fullStarted || currentMode() !== "full") return;
+    if (fullStarted || activeMode !== "full") return;
     fullStarted = true;
     try {
       await ensureAscii();
@@ -174,6 +183,11 @@ import { t } from "./localize.mjs";
       return;
     }
     stopLightFrame();
+    // 非 full 模式由 motion-boot 统一管理按钮显隐/状态；full 模式由 motion.js 独占管理。
+    if (mode === "off") {
+      button.hidden = true;
+      button.dataset.motionPaused = "true";
+    }
     if (lightStarted) syncLightFrame();
     if (mode === "full") loadFull();
   }
