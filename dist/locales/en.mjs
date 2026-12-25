@@ -219,5 +219,17 @@ export default {
   "暂时无法读取 GitHub 贡献日历。": "GitHub contributions are temporarily unavailable.",
   "{date} · {count} 次贡献": "{date} · Contributions: {count}",
   "上次成功更新于 {timestamp}（北京时间）": "Last updated {timestamp} (Beijing time)",
-  "每日更新 · {timestamp}（北京时间）": "Updated daily · {timestamp} (Beijing time)"
+  "每日更新 · {timestamp}（北京时间）": "Updated daily · {timestamp} (Beijing time)",
+  "3D 微缩场景 · 信号岛": "3D mini scene · Signal Island",
+  "3D 场景加载中…": "Loading 3D scene…",
+  "静态海报 · {reason}": "Static poster · {reason}",
+  "移动端降级": "Mobile fallback",
+  "reduced-motion 降级": "Reduced-motion fallback",
+  "低端设备降级": "Low-end device fallback",
+  "已暂停": "Paused",
+  "WebGL 不可用": "WebGL unavailable",
+  "降级": "Fallback",
+  "开启动效": "Enable motion",
+  "移动鼠标转动镜头 · 筛选切换场景氛围": "Move the pointer to orbit the camera · filter cards to shift the mood",
+  "3D 桌面宠物，移动鼠标它会看向你，点击互动": "3D desktop pet — it follows your pointer; click to interact"
 };

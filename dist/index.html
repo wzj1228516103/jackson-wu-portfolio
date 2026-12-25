@@ -37,20 +37,27 @@
     "sameAs": ["https://github.com/wzj1228516103"]
   }
   </script>
-  <link rel="preload" as="image" href="./particle-poster-mobile.webp" media="(max-width: 800px)">
-  <link rel="preload" as="image" href="./particle-poster.webp" media="(min-width: 801px)">
   <link rel="stylesheet" href="./style.css?v=site-optimization">
   <link rel="stylesheet" href="./project-video.css?v=site-optimization">
   <link rel="stylesheet" href="./site-pet.css?v=site-optimization">
+  <link rel="stylesheet" href="./v3.css?v=site-v3">
   <script type="module" src="./site.js?v=site-optimization"></script>
-  <script type="module" src="./motion-boot.js?v=site-optimization"></script>
+  <script type="module" src="./v3.js?v=site-v3"></script>
   <script type="module" src="./essays.js?v=site-optimization"></script>
 </head>
 <body>
   <div class="motion-surface" aria-hidden="true">
-    <canvas class="gradient-ascii" id="gradient-ascii"></canvas>
-    <canvas class="particle-canvas" id="bg"></canvas>
-    <canvas class="particle-canvas" id="bg-2d"></canvas>
+    <div class="scene-stage" id="scene-stage" data-mode="poster">
+      <div class="scene-aura"></div>
+      <picture>
+        <source type="image/avif" srcset="./scene-poster-640.avif 640w, ./scene-poster-1280.avif 1280w" sizes="(max-width: 800px) 100vw, 720px">
+        <source type="image/webp" srcset="./scene-poster-640.webp 640w, ./scene-poster-1280.webp 1280w" sizes="(max-width: 800px) 100vw, 720px">
+        <img class="scene-poster" id="scene-poster" src="./scene-poster.png" width="649" height="900" alt="" draggable="false" decoding="async" fetchpriority="high">
+      </picture>
+      <canvas class="scene-canvas" id="scene-3d" aria-hidden="true" hidden></canvas>
+      <div class="scene-badge" id="scene-badge"><span class="dot"></span><span id="scene-badge-text">3D 微缩场景 · 信号岛</span></div>
+      <div class="scene-hint" id="scene-hint">移动鼠标转动镜头 · 筛选切换场景氛围</div>
+    </div>
   </div>
   <div class="chat-answer-region" data-chat-answer-region>
     <div class="chat-answer-output" role="region" data-chat-answer-output data-chat-label="answer" tabindex="0" hidden>
@@ -663,8 +670,13 @@
       </div>
     </form>
   </footer>
-  <button class="site-pet" data-site-pet type="button" aria-label="桌面宠物，点击挥手，拖动后跳跃" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home" hidden>
-    <img data-src="./jacksonwu-pet.webp" width="179" height="320" alt="" draggable="false" decoding="async">
+  <button class="site-pet" data-site-pet type="button" aria-label="3D 桌面宠物，移动鼠标它会看向你，点击互动" hidden>
+    <picture>
+      <source type="image/avif" srcset="./pet-poster-120.avif 120w, ./pet-poster-240.avif 240w" sizes="(max-width: 800px) 76px, 116px">
+      <source type="image/webp" srcset="./pet-poster-120.webp 120w, ./pet-poster-240.webp 240w" sizes="(max-width: 800px) 76px, 116px">
+      <img class="pet-poster" id="pet-poster" src="./pet-poster.png" width="120" height="160" alt="" draggable="false" decoding="async">
+    </picture>
+    <canvas class="pet-canvas" id="pet-3d" aria-hidden="true" hidden></canvas>
   </button>
   <dialog class="project-video" id="project-video" aria-labelledby="project-video-title">
     <div class="project-video-panel">

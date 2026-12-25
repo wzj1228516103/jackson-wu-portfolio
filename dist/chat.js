@@ -606,6 +606,7 @@ function enableChat(footer, config) {
     footer.hidden = true;
     if (answerRegion) answerRegion.hidden = true;
     document.body.removeAttribute("data-answer-active");
+    window.__v3Scene?.setAi?.("idle");
   }
 
   for (const element of footer.querySelectorAll("[data-chat-copy]")) {
@@ -661,8 +662,11 @@ function enableChat(footer, config) {
     clear.hidden = true;
     status.textContent = copy.waiting;
     syncActions();
+    window.__v3Scene?.setAi?.("thinking");
+    window.__v3Scene?.pulse?.(0.5);
 
     let streamed = "";
+    let sceneAnswering = false;
     let failure = copy.unavailable;
     let hideOnFailure = false;
     let keepEntrance = false;
@@ -814,6 +818,11 @@ function enableChat(footer, config) {
         if (!controller.signal.aborted && typeof event.text === "string") {
           streamed += event.text;
           answer.update(streamed);
+          if (!sceneAnswering) {
+            sceneAnswering = true;
+            window.__v3Scene?.setAi?.("answering");
+            window.__v3Scene?.pulse?.(0.95);
+          }
           clear.hidden = !answer.visible;
         }
       });
@@ -842,6 +851,7 @@ function enableChat(footer, config) {
       }
     } finally {
       activeRequest = undefined;
+      window.__v3Scene?.setAi?.("idle");
       if (!hidden) syncActions();
       answer.noteInteraction();
     }
@@ -857,11 +867,18 @@ function enableChat(footer, config) {
     answer.clear();
     clear.hidden = true;
     syncActions();
+    window.__v3Scene?.setAi?.("idle");
   }
 
   input.addEventListener("input", () => {
     syncActions();
     answer.noteInteraction();
+  });
+  input.addEventListener("focus", () => {
+    if (!activeRequest && !hidden) window.__v3Scene?.setAi?.("focus");
+  });
+  input.addEventListener("blur", () => {
+    if (!activeRequest && !hidden) window.__v3Scene?.setAi?.("idle");
   });
   form.addEventListener("focusin", answer.noteInteraction);
   form.addEventListener("keydown", answer.noteInteraction);
