@@ -1126,3 +1126,7 @@ html:has(.essay-dialog[open]) { overflow: hidden; }
   .essay-close { min-height: 44px; }
   .essay-dialog-inner { padding-block-end: max(36px, env(safe-area-inset-bottom)); }
 }
+
+@media (max-width: 800px) {
+  .motion-surface::after { background-image: url("./particle-poster-mobile.webp"); }
+}

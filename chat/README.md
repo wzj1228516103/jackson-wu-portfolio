@@ -16,7 +16,7 @@ curl --fail http://127.0.0.1:8000/health
 
 给 `/api/chat` 配置 HTTPS 反向代理，关闭响应缓冲并保留流式响应。若通过可信反向代理转发客户端 IP，由代理覆盖客户端传入的 `X-Forwarded-For`，并用 `FORWARDED_ALLOW_IPS` 指定应用实际连接的代理地址。进程内限流适用于单进程部署。
 
-验证 HTTPS 聊天接口后，将 `dist/index.html` 中的 `data-chat-endpoint` 填为 `https://你的域名/api/chat` 并推送网站代码。浏览器来源由 `PORTFOLIO_ALLOWED_ORIGINS` 配置。
+验证 HTTPS 聊天接口后，将 [`dist/site-config.mjs`](../dist/site-config.mjs) 中的 `chatConfig`（`endpoint`、`accessEndpoint`、`turnstileSiteKey`、`healthEndpoint`）配置为实际域名并推送网站代码。配置为空、健康检查失败或后端不可达时，首页 AI 入口会自动隐藏。浏览器来源由 `PORTFOLIO_ALLOWED_ORIGINS` 配置。
 
 ## 接入审核后的笔记
 

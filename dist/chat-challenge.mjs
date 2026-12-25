@@ -27,7 +27,6 @@ function loadTurnstileScript() {
 
     function fail(message) {
       if (settled) return;
-      console.warn("Portfolio visitor verification:", message);
       finish(null, new Error(message));
     }
 
@@ -81,7 +80,6 @@ export async function getChallengeToken(container, sitekey, language, signal) {
       }
 
       function fail(message) {
-        console.warn("Portfolio visitor verification:", message);
         reject(new Error(message));
       }
 

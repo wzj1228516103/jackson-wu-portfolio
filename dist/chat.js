@@ -2,6 +2,7 @@ import { locale } from "./localize.mjs";
 import translations from "./chat-copy.mjs?v=follow-up-questions";
 import { getChallengeToken } from "./chat-challenge.mjs?v=verification-retry";
 import { answerPreviewText, renderAnswerMarkdown } from "./answer-markdown.mjs?v=markdown-chat";
+import { chatConfig } from "./site-config.mjs";
 
 const copy = translations[locale] ?? translations["zh-CN"];
 const requestLimitCodes = new Set(["rate_limited", "busy"]);
@@ -556,7 +557,10 @@ function createAnswerOutput(canIdle, onIdle, onFollowUp) {
   };
 }
 
-function enableChat(footer, endpoint) {
+function enableChat(footer, config) {
+  const endpoint = config.endpoint;
+  const siteKey = config.siteKey;
+  const accessEndpoint = config.accessEndpoint;
   const form = footer.querySelector("[data-chat-entry]");
   const input = form.querySelector("input");
   const send = form.querySelector("[data-chat-send]");
@@ -566,10 +570,8 @@ function enableChat(footer, endpoint) {
   const status = form.querySelector("[data-chat-status]");
   const countdown = form.querySelector("[data-chat-countdown]");
   const challenge = form.querySelector("#portfolio-chat-challenge");
-  const siteKey = footer.dataset.chatTurnstileSiteKey?.trim();
-  const accessUrl = footer.dataset.chatAccessEndpoint?.trim();
-  const accessEndpoint = configuredEndpoint(accessUrl);
-  const requireAccess = Boolean(siteKey || accessUrl);
+  const answerRegion = document.querySelector("[data-chat-answer-region]");
+  const requireAccess = Boolean(siteKey || accessEndpoint);
   const compact = matchMedia("(max-width: 800px)");
   let accessToken;
   let accessExpiresAt = 0;
@@ -579,6 +581,7 @@ function enableChat(footer, endpoint) {
   let sessionId;
   let activeRequest;
   let retryQuestion;
+  let hidden = false;
   const answer = createAnswerOutput(
     () => !activeRequest && !input.value,
     () => { clear.hidden = true; },
@@ -588,6 +591,22 @@ function enableChat(footer, endpoint) {
       answerQuestion(question);
     }
   );
+
+  function hideEntrance() {
+    if (hidden) return;
+    hidden = true;
+    if (activeRequest) {
+      activeRequest.dismissed = true;
+      activeRequest.controller.abort();
+    }
+    activeRequest = undefined;
+    retryQuestion = undefined;
+    answer.clear();
+    input.disabled = true;
+    footer.hidden = true;
+    if (answerRegion) answerRegion.hidden = true;
+    document.body.removeAttribute("data-answer-active");
+  }
 
   for (const element of footer.querySelectorAll("[data-chat-copy]")) {
     element.textContent = copy[element.dataset.chatCopy];
@@ -633,8 +652,9 @@ function enableChat(footer, endpoint) {
   }
 
   async function answerQuestion(question) {
+    if (hidden) return;
     const controller = new AbortController();
-    const request = { controller, dismissed: false };
+    const request = { controller, dismissed: false, stopped: false };
     activeRequest = request;
     retryQuestion = undefined;
     answer.clear();
@@ -644,32 +664,50 @@ function enableChat(footer, endpoint) {
 
     let streamed = "";
     let failure = copy.unavailable;
+    let hideOnFailure = false;
+    let keepEntrance = false;
     try {
       if (requireAccess && Date.now() >= accessExpiresAt) {
         failure = copy.verificationUnavailable;
         status.textContent = copy.verifying;
         if (!siteKey || accessEndpoint?.origin !== endpoint.origin) {
+          hideOnFailure = true;
           throw new Error("Visitor verification not configured");
         }
         failure = copy.verificationFailed;
-        const challengeToken = await getChallengeToken(challenge, siteKey, locale, controller.signal);
+        let challengeToken;
+        try {
+          challengeToken = await getChallengeToken(challenge, siteKey, locale, controller.signal);
+        } catch (error) {
+          if (!controller.signal.aborted) hideOnFailure = true;
+          throw error;
+        }
         failure = copy.verificationUnavailable;
         const challengeBody = { challengeToken };
         if (accessToken && sessionId) Object.assign(challengeBody, { accessToken, sessionId });
-        const access = await fetch(accessEndpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify(challengeBody),
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
-          credentials: "omit",
-          redirect: "error",
-          referrerPolicy: "no-referrer",
-          cache: "no-store"
-        }).catch(error => {
-          if (!controller.signal.aborted) pauseUntil(Date.now() + verificationRetryDelayMs);
+        let access;
+        try {
+          access = await fetch(accessEndpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify(challengeBody),
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
+            credentials: "omit",
+            redirect: "error",
+            referrerPolicy: "no-referrer",
+            cache: "no-store"
+          });
+        } catch (error) {
+          if (!controller.signal.aborted) {
+            hideOnFailure = true;
+            pauseUntil(Date.now() + verificationRetryDelayMs);
+          }
           throw error;
-        }).finally(recordVerificationAttempt);
+        } finally {
+          recordVerificationAttempt();
+        }
         if (!access.ok) {
+          hideOnFailure = true;
           if (access.status === 429) {
             failure = copy.verificationLimited;
             verificationAttempts = [];
@@ -680,9 +718,16 @@ function enableChat(footer, endpoint) {
           if (access.status === 400 || access.status === 403) failure = copy.verificationRejected;
           throw new Error("Visitor verification rejected");
         }
-        const credential = await access.json();
+        let credential;
+        try {
+          credential = await access.json();
+        } catch (error) {
+          hideOnFailure = true;
+          throw error;
+        }
         if (typeof credential.accessToken !== "string" || !credential.accessToken
           || !Number.isSafeInteger(credential.expiresIn) || credential.expiresIn <= 0) {
+          hideOnFailure = true;
           throw new Error("Invalid visitor credential");
         }
         accessToken = credential.accessToken;
@@ -691,16 +736,27 @@ function enableChat(footer, endpoint) {
         failure = copy.unavailable;
         status.textContent = copy.waiting;
       }
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify({ message: question, sessionId, accessToken }),
-        signal: controller.signal,
-        credentials: "omit",
-        redirect: "error",
-        referrerPolicy: "no-referrer"
-      });
+      const connect = new AbortController();
+      const connectTimer = setTimeout(() => connect.abort(), 12_000);
+      let response;
+      try {
+        response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+          body: JSON.stringify({ message: question, sessionId, accessToken }),
+          signal: AbortSignal.any([controller.signal, connect.signal]),
+          credentials: "omit",
+          redirect: "error",
+          referrerPolicy: "no-referrer"
+        });
+      } catch (error) {
+        if (!controller.signal.aborted) hideOnFailure = true;
+        throw error;
+      } finally {
+        clearTimeout(connectTimer);
+      }
       if (!response.ok) {
+        hideOnFailure = true;
         if (response.status === 429) {
           const result = await response.json().catch(() => null);
           if (result?.error?.code === "daily_limit") {
@@ -720,10 +776,18 @@ function enableChat(footer, endpoint) {
         }
         throw new Error("Chat request failed");
       }
+      failure = copy.unavailable;
+      hideOnFailure = true;
       const result = await readEvents(response, event => {
         if (event.type === "error") {
-          if (event.code === "daily_limit") failure = copy.dailyLimit;
-          if (requestLimitCodes.has(event.code)) failure = copy.limited;
+          if (event.code === "daily_limit") {
+            failure = copy.dailyLimit;
+            keepEntrance = true;
+          }
+          if (requestLimitCodes.has(event.code)) {
+            failure = copy.limited;
+            keepEntrance = true;
+          }
           throw new Error("Chat stream failed");
         }
         if (!controller.signal.aborted && typeof event.text === "string") {
@@ -744,7 +808,12 @@ function enableChat(footer, endpoint) {
       if (requireAccess && Date.now() >= accessExpiresAt && verificationAttempts.length >= verificationRequestsPerWindow) {
         pauseUntil(verificationAttempts[0] + rateWindowMs);
       }
-      if (!request.dismissed) {
+      const userStopped = controller.signal.aborted && request.stopped;
+      if (!request.dismissed && !hidden) {
+        if (!userStopped && hideOnFailure && !keepEntrance) {
+          hideEntrance();
+          return;
+        }
         retryQuestion = question;
         status.textContent = controller.signal.aborted ? copy.stopped : failure;
         answer.finish(streamed);
@@ -752,7 +821,7 @@ function enableChat(footer, endpoint) {
       }
     } finally {
       activeRequest = undefined;
-      syncActions();
+      if (!hidden) syncActions();
       answer.noteInteraction();
     }
   }
@@ -785,6 +854,7 @@ function enableChat(footer, endpoint) {
   });
   stop.addEventListener("click", event => {
     if (event.detail === 0) input.focus({ preventScroll: true });
+    if (activeRequest) activeRequest.stopped = true;
     activeRequest?.controller.abort();
   });
   retry.addEventListener("click", event => {
@@ -802,6 +872,49 @@ function enableChat(footer, endpoint) {
   footer.hidden = false;
 }
 
-const footer = document.querySelector("[data-chat-endpoint]");
-const endpoint = footer && configuredEndpoint(footer.dataset.chatEndpoint);
-if (endpoint) enableChat(footer, endpoint);
+function readChatConfig(footer) {
+  const pick = (dataKey, configKey) => {
+    const fromData = typeof footer?.dataset?.[dataKey] === "string" ? footer.dataset[dataKey].trim() : "";
+    const fromConfig = typeof chatConfig?.[configKey] === "string" ? chatConfig[configKey].trim() : "";
+    return fromData || fromConfig;
+  };
+  return {
+    endpoint: configuredEndpoint(pick("chatEndpoint", "endpoint")),
+    accessEndpoint: configuredEndpoint(pick("chatAccessEndpoint", "accessEndpoint")),
+    siteKey: pick("chatTurnstileSiteKey", "turnstileSiteKey"),
+    healthEndpoint: configuredEndpoint(pick("chatHealthEndpoint", "healthEndpoint"))
+  };
+}
+
+async function probeHealth(url) {
+  if (!url) return true;
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      mode: "cors",
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(4000)
+    });
+    if (!response.ok) return false;
+    const payload = await response.json().catch(() => null);
+    return payload?.status === "ok";
+  } catch {
+    return false;
+  }
+}
+
+async function bootChat() {
+  const footer = document.querySelector(".chat-footer");
+  if (!footer) return;
+  const config = readChatConfig(footer);
+  if (!config.endpoint) return;
+  if ((config.siteKey && !config.accessEndpoint) || (config.accessEndpoint && !config.siteKey)) return;
+  if (config.accessEndpoint && config.accessEndpoint.origin !== config.endpoint.origin) return;
+  if (!(await probeHealth(config.healthEndpoint))) return;
+  enableChat(footer, config);
+}
+
+bootChat().catch(() => {});

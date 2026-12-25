@@ -1,11 +1,20 @@
 import { locale, t } from "./localize.mjs";
-import { setupProjectVideo } from "./project-video.mjs?v=site-tour";
+import { setupProjectVideo } from "./project-video.mjs?v=site-optimization";
+import { chatConfig } from "./site-config.mjs";
 
 (() => {
   const filters = document.querySelector(".filters");
   const cards = [...document.querySelectorAll(".project-card")];
   const count = document.querySelector("#project-count");
   const status = document.querySelector("#filter-status");
+
+  function whenIdle(callback, timeout = 1500) {
+    if (typeof window.requestIdleCallback === "function") {
+      window.requestIdleCallback(() => callback(), { timeout });
+    } else {
+      window.setTimeout(callback, 600);
+    }
+  }
 
   filters.hidden = false;
   filters.addEventListener("click", event => {
@@ -55,6 +64,7 @@ import { setupProjectVideo } from "./project-video.mjs?v=site-tour";
       if (!Number.isSafeInteger(total) || total < 0) continue;
 
       const badge = card.querySelector(".project-stars");
+      if (!badge) continue;
       const count = format.format(total);
       badge.textContent = "★ " + count;
       const label = t("GitHub 星标数：{count}", { count });
@@ -64,8 +74,30 @@ import { setupProjectVideo } from "./project-video.mjs?v=site-tour";
     }
   }
 
+  // 重型脚本按需加载：贡献日历与 AI 问答都不在首屏关键路径上。
+  function bootContributions() {
+    if (!document.querySelector("#contributions")) return;
+    whenIdle(() => {
+      import("./contributions.js?v=site-optimization").catch(() => {});
+    });
+  }
+
+  function bootChat() {
+    const footer = document.querySelector(".chat-footer");
+    if (!footer) return;
+    const endpoint = (footer.dataset.chatEndpoint || chatConfig?.endpoint || "").trim();
+    if (!endpoint) return; // 未配置 endpoint 时不下载 chat.js，入口保持隐藏。
+    whenIdle(() => {
+      import("./chat.js?v=site-optimization").catch(() => {
+        footer.hidden = true;
+      });
+    }, 900);
+  }
+
   addEventListener("hashchange", highlightLocation);
   setupProjectVideo(cards, highlightLocation);
   highlightLocation();
   showProjectStars();
+  bootContributions();
+  bootChat();
 })();

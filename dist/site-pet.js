@@ -2,6 +2,7 @@ const pet = document.querySelector("[data-site-pet]");
 
 if (pet) {
   const image = pet.querySelector("img");
+  if (image && !image.getAttribute("src") && image.dataset.src) image.src = image.dataset.src;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const motionControl = document.querySelector("#motion-toggle");
   const frameDurations = {
