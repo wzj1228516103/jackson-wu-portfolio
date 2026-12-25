@@ -756,23 +756,36 @@ function enableChat(footer, config) {
         clearTimeout(connectTimer);
       }
       if (!response.ok) {
-        hideOnFailure = true;
+        let result = null;
+        if (response.status === 429 || response.status === 503) {
+          result = await response.json().catch(() => null);
+        }
+        const code = result?.error?.code;
         if (response.status === 429) {
-          const result = await response.json().catch(() => null);
-          if (result?.error?.code === "daily_limit") {
+          keepEntrance = true;
+          if (code === "daily_limit") {
             failure = copy.dailyLimit;
           } else {
             failure = copy.limited;
             pauseUntil(Date.now() + retryDelay(response, rateWindowMs));
           }
-        }
-        if (response.status === 404 && sessionId) {
+        } else if (response.status === 404 && sessionId) {
+          keepEntrance = true;
           sessionId = undefined;
           failure = copy.sessionExpired;
-        }
-        if (requireAccess && (response.status === 401 || response.status === 403)) {
+        } else if (response.status === 503 && (code === "chat_capacity" || code === "session_capacity")) {
+          keepEntrance = true;
+          failure = copy.limited;
+          pauseUntil(Date.now() + retryDelay(response, 2000));
+        } else if (response.status === 409 && code === "session_busy") {
+          keepEntrance = true;
+          failure = copy.unavailable;
+        } else if (requireAccess && (response.status === 401 || response.status === 403)) {
+          hideOnFailure = true;
           accessExpiresAt = 0;
           failure = copy.verificationRejected;
+        } else {
+          hideOnFailure = true;
         }
         throw new Error("Chat request failed");
       }

@@ -1,9 +1,9 @@
 import { t } from "./localize.mjs";
 
 // 动效分级：
-// - desktop（非低端、非 reduced-motion）：保留完整 5 层动效，重脚本在 idle 或首次交互后加载。
-// - light（移动端 / 低端设备）：最多 1 层轻量 ASCII 动效，不下载 three.js 与重粒子脚本。
-// - off（prefers-reduced-motion / saveData）：只保留静态 poster，不加载任何动效脚本。
+// - full（桌面、非低端、非 reduced-motion）：保留完整 5 层动效与可动桌宠，重脚本在 idle 或首次交互后加载。
+// - light（移动端 / 低端设备）：最多 1 层轻量 ASCII 动效，不下载 three.js 与重粒子脚本；桌宠只显示静态图。
+// - off（prefers-reduced-motion / saveData）：只保留静态 poster 与静态桌宠，不加载任何动效脚本。
 (() => {
   const compact = matchMedia("(max-width: 800px)");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -22,6 +22,12 @@ import { t } from "./localize.mjs";
     if (compact.matches || lowEnd) return "light";
     return "full";
   }
+
+  function publishMode() {
+    document.documentElement.dataset.motionMode = currentMode();
+  }
+
+  publishMode();
 
   function loadClassic(src) {
     return new Promise((resolve, reject) => {
@@ -45,41 +51,53 @@ import { t } from "./localize.mjs";
     }
   }
 
-  // 轻量模式：只加载 3 KB 的 ASCII canvas，最多 1 层动效。
+  // 轻量模式：只加载 3 KB 的 ASCII canvas，最多 1 层动效；暂停/切回动效时正确停止或重启 rAF。
   let lightStarted = false;
   let lightDraw;
   let lightFrame;
-  let lightPaused = false;
+  let lightUserPaused = false;
 
   function stopLightFrame() {
-    cancelAnimationFrame(lightFrame);
+    if (lightFrame !== undefined) cancelAnimationFrame(lightFrame);
     lightFrame = undefined;
   }
 
   function tickLight(now) {
-    if (!lightPaused && !document.hidden) lightDraw?.(now / 1000);
+    lightFrame = undefined;
+    if (!lightDraw || lightUserPaused || reduced.matches || saveData || document.hidden) return;
+    lightDraw(now / 1000);
     lightFrame = requestAnimationFrame(tickLight);
   }
 
-  function syncLightButton() {
-    button.dataset.motionPaused = String(lightPaused);
-    button.textContent = t(lightPaused ? "启用动效" : "暂停动效");
+  function syncLightFrame() {
+    if (!lightStarted) return;
+    const paused = lightUserPaused || reduced.matches;
+    button.hidden = !lightDraw || reduced.matches;
+    button.dataset.motionPaused = String(paused);
+    button.textContent = t(paused ? "启用动效" : "暂停动效");
+    if (!lightDraw || paused || saveData || document.hidden) {
+      stopLightFrame();
+      return;
+    }
+    if (lightFrame === undefined) lightFrame = requestAnimationFrame(tickLight);
   }
 
   function startLight() {
-    if (lightStarted || currentMode() === "off") return;
+    if (lightStarted) {
+      syncLightFrame();
+      return;
+    }
+    if (currentMode() !== "light") return;
     lightStarted = true;
     loadClassic("./gradient-ascii.js?v=wide").then(() => {
       lightDraw = window.createAxonAscii?.(document.querySelector("#gradient-ascii"));
       if (!lightDraw) return;
-      lightPaused = reduced.matches;
-      button.hidden = false;
-      syncLightButton();
       button.addEventListener("click", () => {
-        lightPaused = !lightPaused;
-        syncLightButton();
+        if (reduced.matches) return;
+        lightUserPaused = !lightUserPaused;
+        syncLightFrame();
       });
-      if (!lightFrame) lightFrame = requestAnimationFrame(tickLight);
+      syncLightFrame();
     }).catch(() => { /* 静态 poster 保留。 */ });
   }
 
@@ -102,30 +120,28 @@ import { t } from "./localize.mjs";
     }
   }
 
+  // 桌宠在所有模式都保留（移动端/低端/reduced-motion 只显示静态小图，不加载动画精灵图）。
   function loadPet() {
-    if (petLoaded || currentMode() !== "full") return;
+    if (petLoaded) return;
     petLoaded = true;
     import("./site-pet.js?v=site-optimization").catch(() => {});
   }
 
-  function schedule() {
+  function applyMode() {
+    publishMode();
     const mode = currentMode();
-    if (mode === "off") return;
-    whenIdle(() => {
-      if (mode === "light") startLight();
-      else if (mode === "full") {
-        loadFull();
-        loadPet();
-      }
-    });
+    loadPet();
+    if (mode === "light") startLight();
+    else if (mode === "full") loadFull();
+  }
+
+  function schedule() {
+    publishMode();
+    whenIdle(applyMode);
   }
 
   function onFirstInteraction() {
-    if (currentMode() === "light") startLight();
-    else if (currentMode() === "full") {
-      loadFull();
-      loadPet();
-    }
+    applyMode();
   }
 
   const interactionEvents = ["pointerdown", "keydown", "touchstart", "wheel"];
@@ -134,18 +150,19 @@ import { t } from "./localize.mjs";
   }
 
   reduced.addEventListener("change", () => {
-    if (reduced.matches) {
-      lightPaused = true;
-      stopLightFrame();
-      if (button.hidden === false && lightStarted) syncLightButton();
-    } else {
-      schedule();
-    }
+    publishMode();
+    if (lightStarted) syncLightFrame();
+    if (!reduced.matches) schedule();
+  });
+
+  compact.addEventListener("change", () => {
+    publishMode();
+    if (lightStarted) syncLightFrame();
+    if (currentMode() === "full") loadFull();
   });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) stopLightFrame();
-    else if (lightDraw && !lightFrame && !reduced.matches) lightFrame = requestAnimationFrame(tickLight);
+    if (lightStarted) syncLightFrame();
   });
 
   if (document.readyState === "complete") schedule();

@@ -21,6 +21,7 @@ if (pet) {
   let position;
   let drag;
   let sheetReady = false;
+  let sheetLoading = false;
   let frameTimer;
   let suppressClick = false;
   let action = "idle";
@@ -32,12 +33,29 @@ if (pet) {
   let gazeFrame;
   let gazeTime;
 
+  function animatedMode() {
+    return document.documentElement.dataset.motionMode === "full";
+  }
+
   function motionPaused() {
-    return reducedMotion.matches || motionControl?.dataset.motionPaused === "true";
+    return !animatedMode() || reducedMotion.matches || motionControl?.dataset.motionPaused === "true";
   }
 
   function canAnimate() {
     return sheetReady && !motionPaused() && !document.hidden;
+  }
+
+  function ensureSheet() {
+    if (sheetReady || sheetLoading || motionPaused() || document.hidden) return;
+    sheetLoading = true;
+    const sheet = new Image();
+    sheet.addEventListener("load", () => {
+      sheetLoading = false;
+      sheetReady = true;
+      syncMotion();
+    }, { once: true });
+    sheet.addEventListener("error", () => { sheetLoading = false; }, { once: true });
+    sheet.src = new URL("./jacksonwu-pet-motion-smooth.webp", import.meta.url).href;
   }
 
   function renderLook() {
@@ -121,6 +139,7 @@ if (pet) {
   }
 
   function syncMotion() {
+    ensureSheet();
     pet.classList.toggle("is-motion-paused", motionPaused());
     pet.classList.toggle("is-animated", sheetReady && !motionPaused());
     if (!canAnimate()) clearLook();
@@ -248,13 +267,7 @@ if (pet) {
   document.documentElement.addEventListener("pointerleave", pointerLeft);
   window.addEventListener("blur", pointerLeft);
 
-  const sheet = new Image();
-  sheet.addEventListener("load", () => {
-    sheetReady = true;
-    syncMotion();
-  }, { once: true });
-  sheet.src = new URL("./jacksonwu-pet-motion-smooth.webp", import.meta.url).href;
-
   if (image?.complete && image.naturalWidth > 0) pet.hidden = false;
   else image?.addEventListener("load", () => { pet.hidden = false; }, { once: true });
+  syncMotion();
 }

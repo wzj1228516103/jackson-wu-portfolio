@@ -1,4 +1,4 @@
-﻿User-agent: *
+User-agent: *
 Allow: /
 
 Sitemap: https://wzj1228516103.github.io/jackson-wu-portfolio/sitemap.xml
