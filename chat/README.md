@@ -12,7 +12,7 @@
 
 本目录 `chat/` 下的 FastAPI 应用只暴露 `GET /health` 与 `POST /api/chat`，请求体与 SSE 事件格式与上述 `portfolio-agent` 网关不同，也没有 Turnstile 换票接口；不能直接把 `dist/site-config.mjs` 指向 `/api/chat`。它保留作独立/本地部署参考，若要替换线上网关需先补齐 `/chat/access`、`/chat/stream`（SSE `type` 字段）与 Turnstile 校验契约。
 
-切换 API 域名时只需修改 `dist/site-config.mjs` 的 `CHAT_API_DOMAIN`（自动派生 health/access/stream 三条地址），并确认 `health` 对 `https://wzj1228516103.github.io` 返回 200 与 ACAO；前端在健康检查失败、超时、断连、非 2xx 或 Turnstile 失败时会自动隐藏 AI 入口。
+切换 API 域名时只需修改 `dist/site-config.mjs` 的 `CHAT_API_DOMAIN`（自动派生 health/access/stream 三条地址），并确认 `health` 对 `https://wzj1228516103.github.io` 返回 200 与 ACAO。前端在健康检查失败、超时、断连、不可恢复的非 2xx 或 Turnstile 拒绝时会自动隐藏 AI 入口；可恢复错误（HTTP 429、带 session 的 404 会话过期、503 `chat_capacity`/`session_capacity`、409 `session_busy`，以及 `/chat/access` 的 429/5xx）保留入口并显示提示/倒计时。
 
 ## 启动服务
 

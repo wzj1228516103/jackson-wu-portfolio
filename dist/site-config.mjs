@@ -8,8 +8,10 @@
 //   健康检查   https://<CHAT_API_DOMAIN>/portfolio-agent/health（GET，200 且返回 {"status":"ok"}）
 // Turnstile widget 运行在作品集页面上，公开 site key 保持不变，不需要随 API 域名改动。
 //
-// 任一必填项为空、健康检查超时/非 2xx、请求不可达、非 2xx 响应或 Turnstile 校验失败时，
-// AI 问答入口会自动隐藏，页面其他功能不受影响。
+// AI 问答入口隐藏条件：必填项为空、健康检查超时/非 2xx 或未返回 {"status":"ok"}、请求不可达/超时、
+// 不可恢复的非 2xx、/chat/access 400/403、Turnstile 校验失败等，页面其他功能不受影响。
+// 可恢复错误保留入口并显示提示/倒计时：HTTP 429、带 session 的 404（会话过期）、
+// 503 chat_capacity / session_capacity、409 session_busy，以及 /chat/access 的 429/5xx。
 const CHAT_API_DOMAIN = "api.jacksonwu.site";
 const chatHost = CHAT_API_DOMAIN.trim()
   .replace(/^https?:\/\//i, "")

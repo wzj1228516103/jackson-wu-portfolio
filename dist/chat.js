@@ -707,15 +707,22 @@ function enableChat(footer, config) {
           recordVerificationAttempt();
         }
         if (!access.ok) {
-          hideOnFailure = true;
           if (access.status === 429) {
+            keepEntrance = true;
             failure = copy.verificationLimited;
             verificationAttempts = [];
             // The rate window also covers gateways that don't expose Retry-After to the browser.
             pauseUntil(Date.now() + retryDelay(access, rateWindowMs));
+          } else if (access.status >= 500) {
+            keepEntrance = true;
+            failure = copy.verificationUnavailable;
+            pauseUntil(Date.now() + retryDelay(access, verificationRetryDelayMs));
+          } else if (access.status === 400 || access.status === 403) {
+            hideOnFailure = true;
+            failure = copy.verificationRejected;
+          } else {
+            hideOnFailure = true;
           }
-          if (access.status >= 500) pauseUntil(Date.now() + retryDelay(access, verificationRetryDelayMs));
-          if (access.status === 400 || access.status === 403) failure = copy.verificationRejected;
           throw new Error("Visitor verification rejected");
         }
         let credential;
@@ -757,7 +764,7 @@ function enableChat(footer, config) {
       }
       if (!response.ok) {
         let result = null;
-        if (response.status === 429 || response.status === 503) {
+        if ([409, 429, 503].includes(response.status)) {
           result = await response.json().catch(() => null);
         }
         const code = result?.error?.code;
@@ -780,6 +787,7 @@ function enableChat(footer, config) {
         } else if (response.status === 409 && code === "session_busy") {
           keepEntrance = true;
           failure = copy.unavailable;
+          pauseUntil(Date.now() + 2000);
         } else if (requireAccess && (response.status === 401 || response.status === 403)) {
           hideOnFailure = true;
           accessExpiresAt = 0;

@@ -1,11 +1,12 @@
 import { t } from "./localize.mjs";
 
 // 动效分级：
-// - full（桌面、非低端、非 reduced-motion）：保留完整 5 层动效与可动桌宠，重脚本在 idle 或首次交互后加载。
-// - light（移动端 / 低端设备）：最多 1 层轻量 ASCII 动效，不下载 three.js 与重粒子脚本；桌宠只显示静态图。
+// - full（桌面精细指针、非低端、非 reduced-motion）：保留完整 5 层动效与可动桌宠，重脚本在 idle 或首次交互后加载。
+// - light（移动端 / 触屏横向 / 低端设备）：最多 1 层轻量 ASCII 动效，不下载 three.js 与重粒子脚本；桌宠只显示静态图。
 // - off（prefers-reduced-motion / saveData）：只保留静态 poster 与静态桌宠，不加载任何动效脚本。
 (() => {
   const compact = matchMedia("(max-width: 800px)");
+  const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const button = document.querySelector("#motion-toggle");
   const surface = document.querySelector(".motion-surface");
@@ -19,15 +20,21 @@ import { t } from "./localize.mjs";
 
   function currentMode() {
     if (reduced.matches || saveData) return "off";
-    if (compact.matches || lowEnd) return "light";
+    if (compact.matches || lowEnd || !finePointer.matches) return "light";
     return "full";
   }
 
-  function publishMode() {
-    document.documentElement.dataset.motionMode = currentMode();
+  function publishMode(force = false) {
+    const mode = currentMode();
+    const previous = document.documentElement.dataset.motionMode;
+    document.documentElement.dataset.motionMode = mode;
+    if (force || previous !== mode) {
+      document.dispatchEvent(new CustomEvent("portfolio:modechange", { detail: { mode } }));
+    }
+    return mode;
   }
 
-  publishMode();
+  publishMode(true);
 
   function loadClassic(src) {
     return new Promise((resolve, reject) => {
@@ -41,6 +48,29 @@ import { t } from "./localize.mjs";
       }, { once: true });
       document.head.append(script);
     });
+  }
+
+  // 共享同一个 ASCII canvas 控制器：light 与 full 复用同一实例，避免重复 ResizeObserver / 双 rAF。
+  let asciiReady;
+  let asciiFactoryWrapped = false;
+
+  function ensureAscii() {
+    if (!asciiReady) {
+      asciiReady = (window.createAxonAscii
+        ? Promise.resolve()
+        : loadClassic("./gradient-ascii.js?v=wide")
+      ).then(() => {
+        if (asciiFactoryWrapped || typeof window.createAxonAscii !== "function") return;
+        const original = window.createAxonAscii;
+        let shared;
+        window.createAxonAscii = canvas => {
+          if (!shared) shared = original(canvas);
+          return shared;
+        };
+        asciiFactoryWrapped = true;
+      });
+    }
+    return asciiReady;
   }
 
   function whenIdle(callback, timeout = 1600) {
@@ -64,13 +94,19 @@ import { t } from "./localize.mjs";
 
   function tickLight(now) {
     lightFrame = undefined;
-    if (!lightDraw || lightUserPaused || reduced.matches || saveData || document.hidden) return;
+    if (currentMode() !== "light" || !lightDraw || lightUserPaused || reduced.matches || saveData || document.hidden) return;
     lightDraw(now / 1000);
     lightFrame = requestAnimationFrame(tickLight);
   }
 
   function syncLightFrame() {
     if (!lightStarted) return;
+    const mode = currentMode();
+    if (mode !== "light") {
+      stopLightFrame();
+      if (mode === "off") button.hidden = true;
+      return;
+    }
     const paused = lightUserPaused || reduced.matches;
     button.hidden = !lightDraw || reduced.matches;
     button.dataset.motionPaused = String(paused);
@@ -82,6 +118,12 @@ import { t } from "./localize.mjs";
     if (lightFrame === undefined) lightFrame = requestAnimationFrame(tickLight);
   }
 
+  function onLightButtonClick() {
+    if (currentMode() !== "light" || reduced.matches) return;
+    lightUserPaused = !lightUserPaused;
+    syncLightFrame();
+  }
+
   function startLight() {
     if (lightStarted) {
       syncLightFrame();
@@ -89,14 +131,10 @@ import { t } from "./localize.mjs";
     }
     if (currentMode() !== "light") return;
     lightStarted = true;
-    loadClassic("./gradient-ascii.js?v=wide").then(() => {
+    ensureAscii().then(() => {
       lightDraw = window.createAxonAscii?.(document.querySelector("#gradient-ascii"));
       if (!lightDraw) return;
-      button.addEventListener("click", () => {
-        if (reduced.matches) return;
-        lightUserPaused = !lightUserPaused;
-        syncLightFrame();
-      });
+      button.addEventListener("click", onLightButtonClick);
       syncLightFrame();
     }).catch(() => { /* 静态 poster 保留。 */ });
   }
@@ -109,7 +147,7 @@ import { t } from "./localize.mjs";
     if (fullStarted || currentMode() !== "full") return;
     fullStarted = true;
     try {
-      await loadClassic("./gradient-ascii.js?v=wide");
+      await ensureAscii();
       await loadClassic("./three-0.150.1.min.js");
       await loadClassic("./fluid.js");
       await loadClassic("./particles.js?v=live-scatter");
@@ -128,11 +166,16 @@ import { t } from "./localize.mjs";
   }
 
   function applyMode() {
-    publishMode();
-    const mode = currentMode();
+    const mode = publishMode();
     loadPet();
-    if (mode === "light") startLight();
-    else if (mode === "full") loadFull();
+    if (mode === "light") {
+      if (lightStarted) syncLightFrame();
+      else startLight();
+      return;
+    }
+    stopLightFrame();
+    if (lightStarted) syncLightFrame();
+    if (mode === "full") loadFull();
   }
 
   function schedule() {
@@ -149,17 +192,14 @@ import { t } from "./localize.mjs";
     addEventListener(type, onFirstInteraction, { once: true, passive: true });
   }
 
-  reduced.addEventListener("change", () => {
-    publishMode();
-    if (lightStarted) syncLightFrame();
-    if (!reduced.matches) schedule();
-  });
-
-  compact.addEventListener("change", () => {
-    publishMode();
-    if (lightStarted) syncLightFrame();
-    if (currentMode() === "full") loadFull();
-  });
+  reduced.addEventListener("change", applyMode);
+  compact.addEventListener("change", applyMode);
+  finePointer.addEventListener("change", applyMode);
+  let resizeTimer;
+  addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(applyMode, 120);
+  }, { passive: true });
 
   document.addEventListener("visibilitychange", () => {
     if (lightStarted) syncLightFrame();

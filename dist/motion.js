@@ -95,6 +95,7 @@ import { createGlyphRaster } from "./answer-layout.mjs?v=glyph-frontier";
   let engine, size, frameId, lastFrame;
   let elapsed = 0;
   let paused = reduced.matches;
+  let modeActive = document.documentElement.dataset.motionMode === "full";
   let visible = true;
   let dirty = true;
   let tryWebGL = true;
@@ -339,6 +340,10 @@ import { createGlyphRaster } from "./answer-layout.mjs?v=glyph-frontier";
   }
 
   function animate(now) {
+    if (!modeActive) {
+      stopFrame();
+      return;
+    }
     const delta = lastFrame === undefined ? 1 / 60 : Math.min((now - lastFrame) / 1000, 0.05);
     lastFrame = now;
     elapsed += delta;
@@ -380,7 +385,19 @@ import { createGlyphRaster } from "./answer-layout.mjs?v=glyph-frontier";
 
   function syncMotion() {
     button.dataset.motionPaused = String(paused);
+    if (!modeActive) {
+      stopFrame();
+      button.hidden = true;
+      engine?.canvas.classList.remove("is-rendering");
+      if (answerMode) {
+        acknowledgeGlyph(false);
+        clearGlyph();
+        cancelSettledEffects();
+      }
+      return;
+    }
     if (unavailable) return;
+    button.hidden = false;
     button.textContent = t(paused ? "启用动效" : "暂停动效");
     if (paused || !visible || document.hidden) {
       stopFrame();
@@ -413,7 +430,12 @@ import { createGlyphRaster } from "./answer-layout.mjs?v=glyph-frontier";
 
   button.hidden = false;
   button.addEventListener("click", () => {
+    if (!modeActive) return;
     paused = !paused;
+    syncMotion();
+  });
+  document.addEventListener("portfolio:modechange", event => {
+    modeActive = event.detail?.mode === "full";
     syncMotion();
   });
   reduced.addEventListener("change", event => {

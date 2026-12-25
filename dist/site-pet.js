@@ -244,6 +244,11 @@ if (pet) {
   if (motionControl) {
     new MutationObserver(syncMotion).observe(motionControl, { attributeFilter: ["data-motion-paused"] });
   }
+  new MutationObserver(syncMotion).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-motion-mode"]
+  });
+  document.addEventListener("portfolio:modechange", syncMotion);
 
   window.addEventListener("pointermove", event => {
     if (event.pointerType !== "mouse" && event.pointerType !== "pen") return;
